@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables & secrets
+.env
+.env.local
+
+# ML Model Artifacts & Local Databases (generated at runtime)
+*.joblib
+*.pkl
+*.db
+*.sqlite3
+*.db-journal
+artifacts/
+
+# Testing & Linters
+.pytest_cache/
+.coverage
+.ruff_cache/
+.mypy_cache/
+
+# IDEs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

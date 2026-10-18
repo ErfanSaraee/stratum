@@ -1,0 +1,34 @@
+services:
+  ml_gateway_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ml_llm_gateway_api
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  mlops_finops_dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ml_llm_finops_ui
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    environment:
+      API_BASE_URL: "http://ml_gateway_api:8000"
+    ports:
+      - "8501:8501"
+    depends_on:
+      ml_gateway_api:
+        condition: service_healthy
+    command: streamlit run ui/streamlit_app.py --server.port 8501 --server.address 0.0.0.0
