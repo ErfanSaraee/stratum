@@ -1,53 +1,63 @@
-# 🧠 Predictive ML-Driven LLM Router, Token FinOps & Drift Observatory
+# ML LLM Router & PSI Drift Prototype
 
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![XGBoost](https://img.shields.io/badge/XGBoost-Classifier_&_Regressor-EB5B00?style=for-the-badge)
-![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-IsolationForest-F7931E?style=for-the-badge&logo=scikit-learn&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![FastMCP](https://img.shields.io/badge/FastMCP-MLOps_Server-000000?style=for-the-badge)
-![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy_2.0-Async-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-FinOps_&_Drift_UI-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white)
+**Offline machine-learning prototype for LLM tier routing, p95 latency regression, anomaly flagging, and Population Stability Index (PSI) covariate-shift monitoring** — built with `XGBoost`, `Scikit-Learn`, async `FastAPI`, `FastMCP`, and `Streamlit`.
 
-An end-to-end **Production MLOps & LLM FinOps Gateway** that eliminates unnecessary frontier LLM token expenditure and latency bottlenecks. Instead of routing every user query to expensive frontier models, this gateway extracts an **8-dimensional syntactic/structural feature vector in `<1ms`** and executes a three-stage classical Machine Learning pipeline (**`XGBoostClassifier`**, **`XGBoostRegressor`**, and **`Scikit-Learn IsolationForest`**) in **`<3ms`** to dynamically route prompts, enforce latency SLAs, block token-stuffing anomalies, and monitor production covariate shift via **Population Stability Index (PSI)**.
+`Python 3.11+` · `XGBoost` · `Scikit-Learn` · `FastAPI` · `SQLAlchemy 2.0 (Async)` · `FastMCP` · `Streamlit` · `Plotly`
 
 ---
 
-## 🏗️ End-to-End MLOps & FinOps Architecture
+## Scope: What This Is (and Is Not)
+
+This repository is a self-contained, local ML engineering prototype demonstrating a lightweight classical-ML routing layer and covariate-shift observatory without requiring external LLM API keys.
+
+- **What actually runs end-to-end:**
+  - **8D Prompt Feature Extraction (`app/ml/feature_engineering.py`):** Extracts deterministic length, heuristic token-budget, regex syntax/math density, structural nesting, and caller latency-SLA features.
+  - **Three-Stage Classical ML Bundle (`app/ml/router_engine.py`):** Trains and serializes via `joblib` (`artifacts/ml_router_bundle.joblib`):
+    1. `XGBClassifier` (`multi:softprob`, 140 trees, `max_depth=5`) for 3-tier complexity routing.
+    2. `XGBRegressor` (`reg:squarederror`, 140 trees, `max_depth=5`) for pre-execution latency estimation (`ms`).
+    3. `Pipeline([StandardScaler, IsolationForest(n_estimators=120, contamination=0.04)])` for unsupervised outlier flagging.
+  - **PSI Covariate-Shift Monitor (`app/ml/drift_monitor.py`):** Computes 10-quantile Population Stability Index (Laplace smoothing `eps=1e-4`) per feature and overall. The FastAPI drift endpoint evaluates logged `SQLite` telemetry automatically once `>= 25` requests are recorded (otherwise falling back to a 300-sample simulated window).
+  - **Interfaces & Persistence:** Async `FastAPI` + `SQLAlchemy 2.0` (`aiosqlite`), a `FastMCP` server (3 tools + 1 resource), a `Streamlit` + `Plotly` dashboard, and 5 automated `pytest` tests.
+- **Explicit prototype boundaries (what is synthetic or out of scope):**
+  - **Synthetic training data:** Models train on 2,500 synthetic samples (`generate_synthetic_telemetry_dataset`) with distinct regime distributions across Tier 1 (40% of normal), Tier 2 (40% of normal), Tier 3 (20% of normal), and 4% synthetic token-stuffing anomalies (labeled Tier 3). High held-out metrics (`accuracy >= 0.85`, `ROC-AUC >= 0.92`, `R² >= 0.75` asserted in tests) reflect synthetic separability rather than real-world benchmark accuracy.
+  - **Decision engine, not a live proxy:** The service recommends a target model tier and logs estimated savings; it does **not** forward HTTP traffic to `vLLM`, `OpenAI`, `Anthropic`, or `Gemini`, nor does it enforce hard request blocking or quality-based fallback escalation.
+  - **Simplified blended cost accounting:** Cost estimates apply configurable flat blended rates per 1M total tokens (`$0.10` / `$0.60` / `$10.00` in `app/core/config.py`) rather than separate input/output token pricing or prompt-caching discounts.
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart TB
-    subgraph Interfaces["Operator, API & Autonomous Agent Interfaces"]
-        UI["Streamlit FinOps & Drift Observatory (Plotly)"]
-        REST["FastAPI Async REST Gateway (/api/v1)"]
-        MCPClient["External AI Agents (FastMCP Protocol)"]
+    subgraph Interfaces["Interfaces"]
+        UI["Streamlit + Plotly Dashboard (ui/streamlit_app.py)"]
+        REST["FastAPI Async API (/api/v1)"]
+        MCP["FastMCP Server (3 Tools + 1 Resource)"]
     end
 
-    subgraph FeatureLayer["Sub-Millisecond Feature Engineering (<1ms)"]
-        Extractor["8D Prompt Feature Extractor\n(Token Budget, Code/Math Regex Density, Structural Nesting, SLA)"]
-        SynthGen["Stratified Pandas/NumPy Telemetry Generator\n(2,500 Samples across 3 Tiers + 4% Anomaly Regime)"]
+    subgraph Features["Feature Extraction & Synthetic Generator"]
+        Extractor["8D PromptFeatureExtractor\n(app/ml/feature_engineering.py)"]
+        SynthGen["2,500-Row Stratified Synthetic Generator\n(3 Normal Regimes + 4% Anomalies)"]
     end
 
-    subgraph MLPipeline["Predictive ML Inference & Training Engine (Joblib Artifacts)"]
-        XGBClass["XGBoost Classifier (multi:softprob)\nMulti-Class Tier Routing (T1 / T2 / T3)"]
-        XGBReg["XGBoost Regressor (reg:squarederror)\nPre-Execution p95 Latency Prediction (ms)"]
-        IsoForest["Scikit-Learn Pipeline\nStandardScaler + IsolationForest Anomaly Detector"]
-        FinOps["FinOps Token Cost Accounting Engine\nReal-Time USD Savings vs. Frontier Baseline"]
+    subgraph MLBundle["Joblib ML Bundle (app/ml/router_engine.py)"]
+        XGBClass["XGBClassifier (multi:softprob)\n3-Tier Routing"]
+        XGBReg["XGBRegressor (reg:squarederror)\nLatency Estimation (ms)"]
+        IsoForest["StandardScaler + IsolationForest\nOutlier Flagging"]
+        FinOps["Blended Token Cost Estimator\nvs. Tier 3 Baseline"]
     end
 
-    subgraph Governance["MLOps Drift Observability & Async Persistence"]
-        PSIMonitor["Population Stability Index (PSI) Engine\n10-Quantile Covariate Shift & Retraining Alerts"]
-        AsyncDB[("SQLAlchemy 2.0 Async Database\nRoutingTelemetryLog & MLModelRegistryRecord")]
+    subgraph Monitoring["PSI Drift & Async Storage"]
+        PSIMonitor["DataDriftMonitor (10-Quantile PSI)\n(app/ml/drift_monitor.py)"]
+        AsyncDB[("Async SQLAlchemy 2.0 + SQLite\nRoutingTelemetryLog & MLModelRegistryRecord")]
     end
 
-    UI --> REST
-    MCPClient --> MLPipeline
-    MCPClient --> PSIMonitor
+    UI --> MLBundle
+    UI --> PSIMonitor
     REST --> Extractor
-    SynthGen --> XGBClass
-    SynthGen --> XGBReg
-    SynthGen --> IsoForest
+    MCP --> MLBundle
+    MCP --> PSIMonitor
+    SynthGen --> MLBundle
     Extractor --> XGBClass
     Extractor --> XGBReg
     Extractor --> IsoForest
@@ -59,141 +69,141 @@ flowchart TB
 
 ---
 
-## 🔬 Mathematical Foundations & ML Pipeline Design
+## Model Design & Drift Formulas
 
-### 1. Sub-Millisecond 8D Feature Engineering (`app/ml/feature_engineering.py`)
-To avoid the latency overhead of heavy transformer embeddings on the critical routing path, each incoming prompt $x$ is mapped deterministically in `<1ms` to an 8-dimensional feature vector $\mathbf{f}(x) \in \mathbb{R}^8$:
-1. `char_length`: Raw character count.
-2. `word_count`: Whitespace-delimited token count.
-3. `estimated_input_tokens`: Heuristic token estimation ($\approx 1.35 \times \text{words} + 0.05 \times \text{chars}$).
-4. `expected_output_tokens`: Requested completion token budget.
-5. `code_syntax_density`: Normalized regex density of programming constructs (`async`, `def`, `SELECT`, `kubectl`, brackets, code fences).
-6. `math_logic_keyword_density`: Normalized density of algorithmic and formal reasoning terms (`complexity`, `theorem`, `eigenvalue`, `O(n)`, `deadlock`).
-7. `structural_nesting_score`: Composite score of line breaks, markdown code blocks, and nested delimiters.
-8. `latency_sla_ms`: Caller-specified maximum acceptable `p95` latency SLA in milliseconds.
+### 1. 8-Dimensional Feature Vector (`app/ml/feature_engineering.py`)
+1. `char_length` — raw prompt character count.
+2. `word_count` — whitespace-delimited word count.
+3. `estimated_input_tokens` — heuristic token count (`1.35 * words + 0.05 * chars`).
+4. `expected_output_tokens` — caller-specified completion budget (`16–8192`).
+5. `code_syntax_density` — regex match density for code/SQL/CLI syntax constructs.
+6. `math_logic_keyword_density` — regex match density for algorithmic/formal-reasoning terms.
+7. `structural_nesting_score` — normalized score from line breaks, markdown fences, and brackets.
+8. `latency_sla_ms` — caller-specified p95 latency target (`100–30000 ms`).
 
-### 2. Multi-Model Routing, Latency Regression & FinOps Accounting (`app/ml/router_engine.py`)
-| LLM Routing Tier | Representative Target Models | Cost / 1M Tokens | Primary Workload Profile | FinOps Savings vs. Tier 3 |
-| :--- | :--- | :---: | :--- | :---: |
-| **`TIER_1_LOCAL_SMALL`** | `Llama-3.3-8B-Instruct` (vLLM) | **$0.10** | Greetings, simple FAQs, short translations, classification | **99.0%** |
-| **`TIER_2_BALANCED_FLASH`** | `Gemini-2.5-Flash` / `GPT-4o-mini` | **$0.60** | Business summarization, standard RAG synthesis, drafting | **94.0%** |
-| **`TIER_3_FRONTIER_REASONING`** | `Claude-3.7-Sonnet` / `GPT-4o` | **$10.00** | Complex distributed systems code, formal math proofs, deep debugging | Baseline (0%) |
+### 2. Configurable Routing Tiers & Blended Cost Model (`app/core/config.py`)
 
-For a request with total token volume $T = T_{\text{in}} + T_{\text{out}}$ routed to tier $k \in \{1, 2, 3\}$ with rate $C_k$ (USD per $10^6$ tokens), the **FinOps Cost Savings** $\Delta_{\text{USD}}$ is computed as:
+| Tier Enum | Representative Label in Code | Configured Blended Rate (USD / 1M Tokens) |
+| :--- | :--- | :---: |
+| `TIER_1_LOCAL_SMALL` | `llama-3.3-8b-instruct (Self-Hosted vLLM)` | `$0.10` |
+| `TIER_2_BALANCED_FLASH` | `gemini-2.5-flash / gpt-4o-mini` | `$0.60` |
+| `TIER_3_FRONTIER_REASONING` | `claude-3.7-sonnet / gpt-4o` | `$10.00` |
 
-$$\Delta_{\text{USD}} = \max\left(0, \frac{T}{10^6} \times \left(C_{\text{Tier 3}} - C_k\right)\right)$$
+Estimated savings per request compare the selected tier's blended cost against the Tier 3 baseline for `total_tokens = estimated_input_tokens + expected_output_tokens`. Both `sla_compliant` (`predicted_latency_ms <= latency_sla_ms`) and `is_anomaly` (`IsolationForest == -1`) are returned as diagnostic flags alongside routing probabilities.
 
-### 3. Covariate Shift Detection via Population Stability Index (`app/ml/drift_monitor.py`)
-To detect production **Data Drift** across each feature $j \in \{1, \dots, 8\}$, the baseline training distribution $P$ is partitioned into $B = 10$ empirical decile buckets and compared against the live production window $Q$ (with Laplace smoothing $\epsilon = 10^{-4}$):
+### 3. Population Stability Index (`app/ml/drift_monitor.py`)
+For each feature, the 600-row baseline sample stored inside the `joblib` bundle is partitioned into 10 quantile bins (`eps = 1e-4` clipping):
 
-$$\text{PSI}_j = \sum_{i=1}^{B} \left(P_{j,i} - Q_{j,i}\right) \times \ln\left(\frac{P_{j,i}}{Q_{j,i}}\right)$$
+$$\text{PSI} = \sum_{i=1}^{B} \left(P_i - Q_i\right) \ln\left(\frac{P_i}{Q_i}\right)$$
 
-* $\text{PSI} < 0.10 \implies$ **`HEALTHY`** (No significant distribution shift).
-* $0.10 \le \text{PSI} < 0.25 \implies$ **`MODERATE_DRIFT`** (Warning threshold).
-* $\text{PSI} \ge 0.25 \implies$ **`CRITICAL_DRIFT`** (Automated `XGBoost` retraining recommended).
+- `PSI < 0.10` → `HEALTHY`
+- `0.10 <= PSI < 0.25` → `MODERATE_DRIFT`
+- `PSI >= 0.25` → `CRITICAL_DRIFT` (`retraining_recommended = True` if aggregate or any single feature breaches `0.25`).
 
 ---
 
-## 📂 Repository Structure
+## Repository Structure
 
 ```text
-predictive-ml-llm-gateway/
+ml-llm-router/
 ├── app/
-│   ├── api/v1/
-│   │   └── endpoints.py            # FastAPI routes (/router/predict, /models/retrain, /observability/drift, /finops/analytics)
-│   ├── core/
-│   │   ├── config.py               # Pydantic v2 Settings, FinOps pricing & PSI drift thresholds
-│   │   └── logging.py              # Standardized structured logging
-│   ├── db/
-│   │   └── session.py              # SQLAlchemy 2.0 AsyncEngine & transactional session dependency
-│   ├── mcp/
-│   │   └── mlops_server.py         # FastMCP server exposing ML router, metrics & PSI drift tools
+│   ├── api/v1/endpoints.py          # REST routes (/router/predict, /models/metrics, /models/retrain, /observability/drift, /finops/analytics)
+│   ├── core/                        # Pydantic v2 settings (pricing, PSI thresholds, seed) & logging
+│   ├── db/session.py                # Async SQLAlchemy 2.0 engine & SQLite session dependency
+│   ├── mcp/mlops_server.py          # FastMCP server (3 tools, 1 resource)
 │   ├── ml/
-│   │   ├── drift_monitor.py        # Population Stability Index (PSI) drift engine & shift simulator
-│   │   ├── feature_engineering.py  # <1ms 8D feature extractor & 2,500-row Pandas dataset generator
-│   │   └── router_engine.py        # XGBoost Classifier/Regressor, IsolationForest & Joblib persistence
-│   ├── models/
-│   │   └── telemetry.py            # Async ORM models (RoutingTelemetryLog & MLModelRegistryRecord)
-│   ├── schemas/
-│   │   └── routing.py              # Strict Pydantic v2 request/response schemas
-│   └── main.py                     # FastAPI entrypoint with automatic cold-start model warmup
-├── ui/
-│   └── streamlit_app.py            # Interactive Streamlit & Plotly FinOps, Feature Importance & PSI Drift UI
-├── tests/
-│   └── test_ml_gateway.py          # Automated Pytest suite covering ML metrics, PSI drift, FastMCP & APIs
-├── .env.example
-├── docker-compose.yml              # Multi-container orchestration (FastAPI + Streamlit Observatory)
-├── Dockerfile                      # Production Python 3.11 container with libgomp1 OpenMP support
-├── pyproject.toml                  # Modern PEP-621 packaging, Ruff & Pytest configuration
-└── requirements.txt
+│   │   ├── drift_monitor.py         # 10-quantile PSI drift calculation & covariate-shift simulator
+│   │   ├── feature_engineering.py   # 8D prompt feature extractor & 2,500-row synthetic telemetry generator
+│   │   └── router_engine.py         # XGBClassifier, XGBRegressor, IsolationForest & joblib artifact lifecycle
+│   ├── models/telemetry.py          # ORM models (RoutingTelemetryLog, MLModelRegistryRecord) & enums
+│   ├── schemas/routing.py           # Pydantic v2 request/response contracts
+│   └── main.py                      # FastAPI entrypoint with cold-start model warmup & /health
+├── ui/streamlit_app.py              # Interactive Streamlit + Plotly routing, feature importance & PSI dashboard
+├── tests/test_ml_gateway.py         # 5 automated pytest tests (unit, PSI drift, FastMCP & async API E2E)
+├── docker-compose.yml
+├── Dockerfile
+├── pyproject.toml
+├── requirements.txt
+└── .env.example
 ```
 
 ---
 
-## ⚡ Quickstart
+## Quickstart (Fully Offline)
 
-### Option 1: Local Execution with `uv` (Fastest)
+### Prerequisites
+- Python `3.11+` and `uv` (or standard `venv` + `pip`)
 
-1. **Clone the repository and install dependencies:**
-   ```bash
-   git clone [https://github.com/ErfanSaraee/predictive-ml-llm-gateway.git](https://github.com/ErfanSaraee/predictive-ml-llm-gateway.git)
-   cd predictive-ml-llm-gateway
-   uv venv --python 3.11
-   # On Windows PowerShell:
-   .\.venv\Scripts\Activate.ps1
-   uv pip install -r requirements.txt
-   ```
+### 1. Clone, Install & Run Verification Tests
 
-2. **Run the automated `pytest` suite (verifies feature extraction, XGBoost ROC-AUC > 0.98, IsolationForest, PSI Drift & FastAPI):**
-   ```bash
-   uv run pytest -v
-   ```
+```bash
+git clone [https://github.com/ErfanSaraee/ml-llm-router.git](https://github.com/ErfanSaraee/ml-llm-router.git)
+cd ml-llm-router
+cp .env.example .env
 
-3. **Launch the Interactive Streamlit FinOps & Drift Observatory:**
-   ```bash
-   uv run streamlit run ui/streamlit_app.py
-   ```
-   *Open `http://localhost:8501` in your browser.*
+uv venv --python 3.11
+# Linux / macOS:
+source .venv/bin/activate
+# Windows PowerShell:
+# .\.venv\Scripts\Activate.ps1
 
-4. **Launch the FastAPI MLOps Gateway:**
-   ```bash
-   uv run uvicorn app.main:app --reload --port 8000
-   ```
-   * Interactive Swagger UI: `http://localhost:8000/docs`
+uv pip install -r requirements.txt
 
----
+# Run the 5 automated tests (trains cold-start bundle locally, no API keys required):
+uv run pytest -v
+```
 
-### Option 2: Docker Compose (API + FinOps Observatory)
+### 2. Run the FastAPI Server (`port 8000`)
+
+```bash
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+- **OpenAPI Swagger UI:** `http://localhost:8000/docs`
+- **Health Check:** `http://localhost:8000/health`
+
+### 3. Run the Streamlit Dashboard (`port 8501`)
+
+```bash
+uv run streamlit run ui/streamlit_app.py
+```
+
+- **Streamlit UI:** `http://localhost:8501`
+
+### 4. Run with Docker Compose
 
 ```bash
 docker compose up --build -d
 ```
-- **FastAPI MLOps Gateway:** `http://localhost:8000/docs`
-- **Streamlit FinOps & Drift Observatory:** `http://localhost:8501`
 
 ---
 
-## 📡 REST API & FastMCP Reference
+## API & FastMCP Reference
 
-| Interface | Method / Decorator | Endpoint / Tool Name | Description |
+| Interface | Method / Decorator | Route / Name | Function |
 | :--- | :--- | :--- | :--- |
-| **REST API** | `POST` | `/api/v1/router/predict` | Extract 8D features, run **XGBoost** tier/latency prediction, **IsolationForest** audit & persist FinOps telemetry |
-| **REST API** | `GET` | `/api/v1/models/metrics` | Retrieve active model `ROC-AUC`, `Macro-F1`, `MAE`, `R²`, and **XGBoost Feature Importances** |
-| **REST API** | `POST` | `/api/v1/models/retrain` | Trigger end-to-end MLOps retraining pipeline, serialize via `Joblib`, and log version to registry |
-| **REST API** | `GET` | `/api/v1/observability/drift` | Compute feature-level and aggregate **Population Stability Index (PSI)** data drift report |
-| **REST API** | `GET` | `/api/v1/finops/analytics` | Retrieve aggregated USD cost savings, tier routing distribution, and anomaly telemetry |
-| **FastMCP** | `@mcp.tool()` | `predict_optimal_llm_tier` | Expose sub-3ms ML tier routing & FinOps cost prediction to external MCP agents |
-| **FastMCP** | `@mcp.tool()` | `evaluate_population_stability_drift` | Allow autonomous MLOps agents to query live PSI covariate shift status |
-| **FastMCP** | `@mcp.resource()` | `mlops://finops/pricing-and-thresholds` | Expose tier pricing and PSI governance thresholds via standardized MCP URI |
+| **REST** | `GET` | `/health` | Service status and active `joblib` model version/metrics |
+| **REST** | `POST` | `/api/v1/router/predict` | Extract 8D features, run XGBoost + IsolationForest, log to SQLite |
+| **REST** | `GET` | `/api/v1/models/metrics` | Return active classifier/regressor metrics and feature importances |
+| **REST** | `POST` | `/api/v1/models/retrain` | Retrain bundle (`n_samples`: `500–20000`), overwrite `joblib`, log registry entry |
+| **REST** | `GET` | `/api/v1/observability/drift` | Compute PSI across logged DB rows (`>= 25`) or simulated window (`simulate_severe_drift`) |
+| **REST** | `GET` | `/api/v1/finops/analytics` | Aggregate logged routing distribution, anomalies, and estimated USD savings |
+| **FastMCP** | `@mcp_server.tool()` | `predict_optimal_llm_tier` | Expose ML routing prediction and cost estimate over MCP |
+| **FastMCP** | `@mcp_server.tool()` | `evaluate_population_stability_drift` | Expose PSI drift evaluation over MCP |
+| **FastMCP** | `@mcp_server.tool()` | `inspect_active_ml_model_metrics` | Expose active model metrics and feature importances over MCP |
+| **FastMCP** | `@mcp_server.resource()` | `mlops://finops/pricing-and-thresholds` | Expose configured tier rates, PSI thresholds, and anomaly contamination rate |
 
 ---
 
-## 👨‍💻 Author
+## Known Limitations & Path to Production
 
-**Erfan Saraee**  
-Computer Science Student @ **Iran University of Science and Technology (IUST)**  
-AI Backend Engineer | Agentic AI, LLM Systems & MLOps  
+- **Training labels & quality feedback:** Production routing (e.g., frameworks like RouteLLM or LiteLLM auto-routing) requires training on real preference/eval datasets that pair prompts with actual per-tier answer quality, not synthetic length/keyword heuristics — short prompts can still demand frontier reasoning.
+- **Cost accounting fidelity:** Real 2026 LLM FinOps requires separate input vs. output token rates (output tokens typically cost 3–5× input tokens), provider prompt-caching discounts, and batch API pricing rather than a single blended per-token rate.
+- **Live proxy, escalation & observability:** Wiring the router into a live inference proxy with quality-triggered fallback escalation, hard abuse rate-limiting, and real latency/cost telemetry capture is outside the scope of this offline prototype.
 
-- **LinkedIn:** [linkedin.com/in/erfan-saraee](https://www.linkedin.com/in/erfan-saraee)
-- **GitHub:** [github.com/ErfanSaraee](https://github.com/ErfanSaraee)
-- **Email:** [erfansaraee4102@gmail.com](mailto:erfansaraee4102@gmail.com)
+---
+
+## Author
+
+**Erfan Saraee** — AI Engineer · B.Sc. Computer Science @ Iran University of Science and Technology (IUST)  
+[LinkedIn](https://www.linkedin.com/in/erfan-saraee) · [GitHub](https://github.com/ErfanSaraee) · [erfansaraee4102@gmail.com](mailto:erfansaraee4102@gmail.com)
